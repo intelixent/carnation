@@ -115,9 +115,9 @@
                                                 @if($isSuperAdmin || auth()->user()->hasDirectPermission('edit-vendor'))
                                                 <li><a class="dropdown-item edit-vendor" data-id="{{ $vendor->id }}" href="javascript:void(0);">Edit</a></li>
                                                 @endif
-                                                @if($isSuperAdmin || auth()->user()->hasDirectPermission('delete-vendor'))
+                                                <!-- @if($isSuperAdmin || auth()->user()->hasDirectPermission('delete-vendor'))
                                                 <li><a class="dropdown-item delete-vendor" data-id="{{ $vendor->id }}" href="javascript:void(0);">Delete</a></li>
-                                                @endif
+                                                @endif -->
                                             </ul>
                                         </div>
                                     </td>
