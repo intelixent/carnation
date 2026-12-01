@@ -3616,14 +3616,16 @@ class PackingListController extends BaseController
                         // article number. category-style-colour is the po_item's
                         // "content" value as-is (it already ends with the colour,
                         // e.g. "RARE RABBIT CALLUM PRIMARY NAVY") plus the size.
-                        $styleCode = $articleNumber;
+                        $styleCode = !empty($firstItem->po_item->style_description)
+                            ? $firstItem->po_item->style_description
+                            : $articleNumber;
                         $categoryStyleColor = trim($styleDescriptionsDisplay ?: '')
                             . ',' . $joinWithAmpersand([$size]);
 
                         $positionGroups[] = [
                             'position' => $position,
                             'article_number'  => $articleNumber,
-                            'color'           => $color,
+                            'color'           => !empty($firstItem->po_item->color) ? $firstItem->po_item->color : $color,
                             'size'            => $size,
                             'ctn_first'       => $firstName,
                             'ctn_last'        => $lastName,
@@ -3639,6 +3641,9 @@ class PackingListController extends BaseController
                             'mrp'             => $mrp,
                             'po_item_id'      => $poItemId,
                             'style_code'      => $styleCode,
+                            'category'        => $firstItem->po_item->type ?? '',
+                            'style'           => $firstItem->po_item->product_character ?? '',
+                            'pallete'         => $firstItem->po_item->color_code ?? '',
                             'category_style_color' => $categoryStyleColor,
                             'is_mixed'        => false
                         ];
@@ -3751,7 +3756,9 @@ class PackingListController extends BaseController
                     foreach ($representativeItems as $idx => $item) {
                         $styleCodeParts[] = $idx === 0 ? $item->article_number : substr($item->article_number, -4);
                     }
-                    $styleCode = $joinWithAmpersand($styleCodeParts);
+                    $styleCode = !empty($firstItem->po_item->style_description)
+                        ? $firstItem->po_item->style_description
+                        : $joinWithAmpersand($styleCodeParts);
 
                     // Category-Style+Colour: the po_item's "content" value as-is
                     // (already ends with the colour), then the sizes present.
@@ -3771,7 +3778,7 @@ class PackingListController extends BaseController
                     $positionGroupsMixed[] = [
                         'position' => 9999,
                         'article_number'  => $firstItem->article_number,
-                        'color'           => $firstItem->color,
+                        'color'           => !empty($firstItem->po_item->color) ? $firstItem->po_item->color : $firstItem->color,
                         'size'            => 'Mixed',
                         'ctn_first'       => $firstName,
                         'ctn_last'        => $lastName,
@@ -3787,6 +3794,9 @@ class PackingListController extends BaseController
                         'mrp'             => $mrp,
                         'po_item_id'      => $poItemId,
                         'style_code'      => $styleCode,
+                        'category'        => $firstItem->po_item->type ?? '',
+                        'style'           => $firstItem->po_item->product_character ?? '',
+                        'pallete'         => $firstItem->po_item->color_code ?? '',
                         'category_style_color' => $categoryStyleColor,
                         'is_mixed'        => true
                     ];
@@ -4178,11 +4188,31 @@ class PackingListController extends BaseController
             $currentDispatchNumber = 1;
         }
 
+        $garmentWeights = [];
+        if ($packingList->po_id) {
+            $garmentWeights = PackingListConfigItem::where('po_id', $packingList->po_id)
+                ->where('status', 0)
+                ->orderBy('position', 'asc')
+                ->get()
+                ->mapWithKeys(function ($item) {
+                    return [$item->size => (float) $item->weight_per_piece];
+                })
+                ->toArray();
+        }
+
+        $linkedInvoice = \App\Models\InvoiceMaster::where('status', 0)
+            ->whereRaw('FIND_IN_SET(?, pack_ids)', [$packingList->id])
+            ->orderBy('id', 'desc')
+            ->first(['ref_no', 'inv_date']);
+
         //
         // 3. PASS ALL DATA TO VIEW
         //
         $viewData = [
             'packing_list'             => $packingList,
+            'garmentWeights'           => $garmentWeights,
+            'invoiceNo'                => $linkedInvoice->ref_no ?? '',
+            'invoiceDate'              => $linkedInvoice->inv_date ?? '',
             'all_sizes'                => $allSizes,
             'packed_quantities'        => $packedQuantities,
             'ordered_quantities'       => $orderedQuantities,

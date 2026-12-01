@@ -134,7 +134,7 @@
                                             </ul>
                                         </div>
                                     </td>
-                                    <td>{{ $packingList->po->po_job_num }}</td>
+                                    <td>{{ $packingList->po->po_job_num ?? 'N/A' }}</td>
                                     <td>{{ $packingList->po_no }}</td>
                                     <td>{{ $packingList->po->vendor->name ?? 'N/A' }}</td>
                                     <td>{{ \Carbon\Carbon::parse($packingList->created_at)->format('d-m-Y h:i A'); }}</td>

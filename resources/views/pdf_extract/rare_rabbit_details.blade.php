@@ -24,10 +24,11 @@
                                         <h5>PO Information</h5>
                                         <ul class="list-group mb-3">
                                             <li class="list-group-item"><strong>PO No:</strong> {{ $data['po_master']->po_num ?? '' }}</li>
+                                            <li class="list-group-item"><strong>Brand:</strong> {{ $data['article_info']['brand'] ?? '' }}</li>
                                             <li class="list-group-item"><strong>Category:</strong> {{ $data['article_info']['category'] ?? '' }}</li>
                                             <li class="list-group-item"><strong>PO Date:</strong> {{ $data['po_master']->po_date ?? '' }}</li>
                                             <li class="list-group-item"><strong>Delivery Date:</strong> {{ $data['po_master']->goods_ready_date ?? '' }}</li>
-                                            <li class="list-group-item"><strong>Channel:</strong> {{ $data['article_info']['channel'] ?? '' }}</li>
+                                            <li class="list-group-item"><strong>Channel:</strong> {{ $data['article_info']['brand_channel'] ?? ($data['article_info']['channel'] ?? '') }}</li>
                                             <li class="list-group-item"><strong>Colors:</strong> {{ $data['po_master']->colors ?? '' }}</li>
                                             <li class="list-group-item"><strong>Currency:</strong> {{ $data['article_info']['currency'] ?? '' }}</li>
                                         </ul>
@@ -91,6 +92,11 @@
                                                 <th>S.No</th>
                                                 <th>EAN</th>
                                                 <th>Content</th>
+                                                <th>Style Code</th>
+                                                <th>Category</th>
+                                                <th>Style</th>
+                                                <th>Colour</th>
+                                                <th>Pallete</th>
                                                 <th>Size</th>
                                                 <th>Qty</th>
                                                 <th>UOM</th>
@@ -105,6 +111,11 @@
                                                 <td>{{ $item->sno }}</td>
                                                 <td>{{ $item->article_number }}</td>
                                                 <td>{{ $item->content }}</td>
+                                                <td>{{ $item->style_description }}</td>
+                                                <td>{{ $item->type }}</td>
+                                                <td>{{ $item->product_character }}</td>
+                                                <td>{{ $item->color }}</td>
+                                                <td>{{ $item->color_code }}</td>
                                                 <td>{{ $item->size }}</td>
                                                 <td>{{ $item->qty }}</td>
                                                 <td>{{ $item->uom }}</td>
@@ -114,7 +125,7 @@
                                             </tr>
                                             @empty
                                             <tr>
-                                                <td colspan="9" class="text-center">No items found</td>
+                                                <td colspan="14" class="text-center">No items found</td>
                                             </tr>
                                             @endforelse
                                         </tbody>

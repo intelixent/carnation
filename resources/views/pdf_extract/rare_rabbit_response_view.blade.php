@@ -37,9 +37,20 @@
                                     <h5>PO Information</h5>
                                     <ul class="list-group mb-3">
                                         <li class="list-group-item"><strong>Order No:</strong> {{ $po['order_no'] ?? '' }}</li>
-                                        <li class="list-group-item"><strong>Category:</strong> {{ $po['category'] ?? '' }}</li> 
+                                        <li class="list-group-item">
+                                            <strong>Brand: <span class="text-danger">*</span></strong>
+                                            <input type="text" class="form-control form-control-sm mt-1 rr-po-field"
+                                                data-po-index="{{ $index }}" data-field="brand" data-label="Brand"
+                                                value="{{ $po['brand'] ?? '' }}" placeholder="Enter Brand (e.g. RARE ONES)" required>
+                                        </li>
+                                        <li class="list-group-item"><strong>Category:</strong> {{ $po['category'] ?? '' }}</li>
                                         <li class="list-group-item"><strong>Order Date:</strong> {{ $po['order_date'] ?? '' }}</li>
-                                        <li class="list-group-item"><strong>Channel:</strong> {{ $po['channel'] ?? '' }}</li>
+                                        <li class="list-group-item">
+                                            <strong>Brand Channel: <span class="text-danger">*</span></strong>
+                                            <input type="text" class="form-control form-control-sm mt-1 rr-po-field"
+                                                data-po-index="{{ $index }}" data-field="brand_channel" data-label="Brand Channel"
+                                                value="{{ $po['brand_channel'] ?? ($po['channel'] ?? '') }}" placeholder="Enter Channel (e.g. ECOM-BLR)" required>
+                                        </li>
                                         <li class="list-group-item"><strong>Delivery Date:</strong> {{ $po['delivery_date'] ?? '' }}</li>
                                         <li class="list-group-item"><strong>Payment Terms (Days):</strong> {{ $po['payment_terms_days'] ?? '' }}</li>
                                         <li class="list-group-item"><strong>Currency:</strong> {{ $po['currency'] ?? '' }}</li>
@@ -99,44 +110,94 @@
                     <div id="rrCollapseItems{{ $index }}" class="accordion-collapse collapse"
                         aria-labelledby="rrHeadingItems{{ $index }}" data-bs-parent="#rrAccordion{{ $index }}">
                         <div class="accordion-body">
-                            <div class="table-responsive">
-                                <table class="table table-bordered table-striped">
-                                    <thead class="table-dark">
-                                        <tr>
-                                            <th>S.No</th>
-                                            <th>EAN</th>
-                                            <th>Description</th>
-                                            <th>Size</th>
-                                            <th>Season</th>
-                                            <th>HSN</th>
-                                            <th>Rate</th>
-                                            <th>Qty</th>
-                                            <th>UOM</th>
-                                            <th>Amount</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @forelse($po['po_items'] ?? [] as $itemIndex => $item)
-                                        <tr>
-                                            <td>{{ $itemIndex + 1 }}</td>
-                                            <td>{{ $item['ean'] ?? '' }}</td>
-                                            <td>{{ $item['description'] ?? '' }}</td>
-                                            <td>{{ $item['size'] ?? '' }}</td>
-                                            <td>{{ $item['season'] ?? '' }}</td>
-                                            <td>{{ $item['hsn'] ?? '' }}</td>
-                                            <td>{{ $item['rate'] ?? '' }}</td>
-                                            <td>{{ $item['quantity'] ?? '' }}</td>
-                                            <td>{{ $item['uom'] ?? '' }}</td>
-                                            <td>{{ $item['amount'] ?? '' }}</td>
-                                        </tr>
-                                        @empty
-                                        <tr>
-                                            <td colspan="10" class="text-center">No items found on this PO</td>
-                                        </tr>
-                                        @endforelse
-                                    </tbody>
-                                </table>
-                            </div>
+                            @php
+                                $groupedItems = collect($po['po_items'] ?? [])->groupBy(function ($it) {
+                                    return trim($it['description'] ?? '');
+                                });
+                            @endphp
+
+                            @forelse($groupedItems as $descGroup => $groupItems)
+                                @php
+                                    $words = $descGroup !== '' ? explode(' ', $descGroup) : [];
+                                    $defaultColor = $words ? end($words) : '';
+                                    $firstGroupItem = $groupItems->first();
+                                @endphp
+                                <div class="card mb-3 rr-item-group" data-po-index="{{ $index }}" data-desc="{{ $descGroup }}">
+                                    <div class="card-header bg-light">
+                                        <div class="fw-bold mb-2">{{ $descGroup ?: 'Items' }} ({{ $groupItems->count() }})</div>
+                                        <div class="row g-2">
+                                            <div class="col-md-3">
+                                                <label class="form-label form-label-sm mb-0">Style Code <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm rr-group-field"
+                                                    data-po-index="{{ $index }}" data-desc="{{ $descGroup }}" data-field="style_code" data-label="Style Code"
+                                                    value="{{ $firstGroupItem['style_code'] ?? '' }}" placeholder="e.g. AW26INFROTSH083A" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label form-label-sm mb-0">Category <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm rr-group-field"
+                                                    data-po-index="{{ $index }}" data-desc="{{ $descGroup }}" data-field="category" data-label="Category"
+                                                    value="{{ $firstGroupItem['category'] ?? '' }}" placeholder="e.g. T-SHIRT" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label form-label-sm mb-0">Style <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm rr-group-field"
+                                                    data-po-index="{{ $index }}" data-desc="{{ $descGroup }}" data-field="style" data-label="Style"
+                                                    value="{{ $firstGroupItem['style'] ?? '' }}" placeholder="e.g. MAKES-25" required>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label form-label-sm mb-0">Colour <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm rr-group-field"
+                                                    data-po-index="{{ $index }}" data-desc="{{ $descGroup }}" data-field="color" data-label="Colour"
+                                                    value="{{ $firstGroupItem['color'] ?? $defaultColor }}" placeholder="e.g. RUST" required>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label form-label-sm mb-0">Pallete <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm rr-group-field"
+                                                    data-po-index="{{ $index }}" data-desc="{{ $descGroup }}" data-field="pallete" data-label="Pallete"
+                                                    value="{{ $firstGroupItem['pallete'] ?? '' }}" placeholder="e.g. PRIMARY" required>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="card-body p-2">
+                                        <div class="table-responsive">
+                                            <table class="table table-bordered table-striped table-sm mb-0">
+                                                <thead class="table-dark">
+                                                    <tr>
+                                                        <th>S.No</th>
+                                                        <th>EAN</th>
+                                                        <th>Description</th>
+                                                        <th>Size</th>
+                                                        <th>Season</th>
+                                                        <th>HSN</th>
+                                                        <th>Rate</th>
+                                                        <th>Qty</th>
+                                                        <th>UOM</th>
+                                                        <th>Amount</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($groupItems as $itemIndex => $item)
+                                                    <tr>
+                                                        <td>{{ $loop->iteration }}</td>
+                                                        <td>{{ $item['ean'] ?? '' }}</td>
+                                                        <td>{{ $item['description'] ?? '' }}</td>
+                                                        <td>{{ $item['size'] ?? '' }}</td>
+                                                        <td>{{ $item['season'] ?? '' }}</td>
+                                                        <td>{{ $item['hsn'] ?? '' }}</td>
+                                                        <td>{{ $item['rate'] ?? '' }}</td>
+                                                        <td>{{ $item['quantity'] ?? '' }}</td>
+                                                        <td>{{ $item['uom'] ?? '' }}</td>
+                                                        <td>{{ $item['amount'] ?? '' }}</td>
+                                                    </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            @empty
+                                <div class="alert alert-info mb-0">No items found on this PO</div>
+                            @endforelse
                         </div>
                     </div>
                 </div>

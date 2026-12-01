@@ -584,6 +584,98 @@
         aditiyaRecalcSummary();
     });
 
+    function syncRareRabbitPoData() {
+        var $input = $('.rare_rabbit_po_data');
+        if (!$input.length) return;
+
+        var posData = [];
+        try {
+            posData = JSON.parse($input.val() || '[]');
+        } catch (e) {
+            return;
+        }
+
+        $('.rr-po-field').each(function() {
+            var idx = parseInt($(this).data('po-index'), 10);
+            var field = $(this).data('field');
+            if (posData[idx] && field) {
+                posData[idx][field] = $(this).val().trim();
+            }
+        });
+
+        $('.rr-group-field').each(function() {
+            var idx = parseInt($(this).data('po-index'), 10);
+            var desc = String($(this).data('desc') || '').trim();
+            var field = $(this).data('field');
+            var val = $(this).val().trim();
+
+            if (posData[idx] && Array.isArray(posData[idx].po_items)) {
+                posData[idx].po_items.forEach(function(item) {
+                    var itemDesc = String(item.description || '').trim();
+                    if (itemDesc === desc) {
+                        item[field] = val;
+                    }
+                });
+            }
+        });
+
+        $input.val(JSON.stringify(posData));
+    }
+
+    function validateRareRabbitFields() {
+        var $firstInvalid = null;
+        var missingLabels = [];
+
+        $('.rr-po-field, .rr-group-field').each(function() {
+            var $el = $(this);
+            var val = ($el.val() || '').trim();
+            if (val === '') {
+                $el.addClass('is-invalid');
+                if (!$firstInvalid) {
+                    $firstInvalid = $el;
+                }
+                var label = $el.data('label') || $el.data('field') || 'Required field';
+                if (missingLabels.indexOf(label) === -1) {
+                    missingLabels.push(label);
+                }
+            } else {
+                $el.removeClass('is-invalid');
+            }
+        });
+
+        if ($firstInvalid) {
+            var poIdx = $firstInvalid.data('po-index');
+            var $tabBtn = $('#rr-tab-' + poIdx);
+            if ($tabBtn.length) {
+                $tabBtn.tab('show');
+            }
+            var $collapse = $firstInvalid.closest('.accordion-collapse');
+            if ($collapse.length && !$collapse.hasClass('show')) {
+                $collapse.collapse('show');
+            }
+            setTimeout(function() {
+                $firstInvalid.focus();
+            }, 200);
+
+            Swal.fire({
+                icon: 'warning',
+                title: 'Required Fields Missing',
+                text: 'Please fill in all required Rare Rabbit fields for every PO: ' + missingLabels.join(', ') + '.',
+                confirmButtonText: 'OK'
+            });
+            return false;
+        }
+
+        return true;
+    }
+
+    $(document).on('input change', '.rr-po-field, .rr-group-field', function() {
+        if (($(this).val() || '').trim() !== '') {
+            $(this).removeClass('is-invalid');
+        }
+        syncRareRabbitPoData();
+    });
+
     $(document).on('click', '#saveButton', function() {
         var vendor_name = $("#vendor_name").val();
         var custom_field_no = $("#custom_field_no").val();
@@ -612,6 +704,13 @@
                     text: 'The sum of all item Qty values cannot be more than the PDF\'s Total Quantity. Please fix the Qty values before saving.',
                     confirmButtonText: 'OK'
                 });
+                return false;
+            }
+        }
+
+        if ($('.rare_rabbit_po_data').length) {
+            syncRareRabbitPoData();
+            if (!validateRareRabbitFields()) {
                 return false;
             }
         }

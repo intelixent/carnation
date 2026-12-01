@@ -479,6 +479,33 @@ class BulkExtractController extends BaseController
 
             $extraction_no = (string)($vendor->extraction_no ?? $vendor_id);
 
+            if ($extraction_no === '7' || (string) $vendor_id === '9') {
+                foreach ($pos as $poIndex => $singlePo) {
+                    $poLabel = $singlePo['po_num'] ?? ($singlePo['po_details']['order_no'] ?? ('PO #' . ($poIndex + 1)));
+                    $poDetails = $singlePo['po_details'] ?? [];
+                    $brand = trim((string) ($poDetails['brand'] ?? ($singlePo['brand'] ?? '')));
+                    $brandChannel = trim((string) ($poDetails['brand_channel'] ?? ($singlePo['brand_channel'] ?? '')));
+
+                    if ($brand === '' || $brandChannel === '') {
+                        return response()->json([
+                            'success' => false,
+                            'message' => "Brand and Brand Channel are required for {$poLabel}.",
+                        ]);
+                    }
+
+                    foreach ($singlePo['po_items'] ?? [] as $item) {
+                        foreach (['style_code' => 'Style Code', 'category' => 'Category', 'style' => 'Style', 'color' => 'Colour', 'pallete' => 'Pallete'] as $key => $label) {
+                            if (trim((string) ($item[$key] ?? '')) === '') {
+                                return response()->json([
+                                    'success' => false,
+                                    'message' => "{$label} is required for all items in {$poLabel}.",
+                                ]);
+                            }
+                        }
+                    }
+                }
+            }
+
             $savedPoNumbers = [];
             $updatedPoNumbers = [];
             $skippedPoNumbers = [];
@@ -770,6 +797,8 @@ class BulkExtractController extends BaseController
                     'po_qty' => $singlePo['total_qty'] ?? 0,
                     'colors' => $singlePo['colors'] ?? null,
                     'article_info' => json_encode([
+                        'brand' => $po_details['brand'] ?? ($singlePo['brand'] ?? null),
+                        'brand_channel' => $po_details['brand_channel'] ?? ($singlePo['brand_channel'] ?? null),
                         'category' => $po_details['category'] ?? null,
                         'channel' => $po_details['channel'] ?? null,
                         'warehouse_city_name' => $po_details['warehouse_name'] ?? null,
@@ -1128,14 +1157,19 @@ class BulkExtractController extends BaseController
         foreach ($po_items as $index => $item) {
             $description = trim($item['description'] ?? '');
             $words = $description !== '' ? explode(' ', $description) : [];
-            $color = $words ? end($words) : null;
+            $defaultColor = $words ? end($words) : null;
+            $color = !empty($item['color']) ? trim($item['color']) : $defaultColor;
 
             PoItems::create([
                 'po_id' => $po_id,
                 'sno' => $index + 1,
                 'article_number' => $item['ean'] ?? null,
                 'content' => $description,
+                'style_description' => !empty($item['style_code']) ? trim($item['style_code']) : null,
+                'type' => !empty($item['category']) ? trim($item['category']) : null,
+                'product_character' => !empty($item['style']) ? trim($item['style']) : null,
                 'color' => $color,
+                'color_code' => !empty($item['pallete']) ? trim($item['pallete']) : null,
                 'size' => $item['size'] ?? null,
                 'qty' => (int) str_replace(',', '', $item['quantity'] ?? 0),
                 'uom' => $item['uom'] ?? null,
