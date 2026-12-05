@@ -295,6 +295,13 @@
             });
         });
 
+        // Clear invalid state as user types in Rare Rabbit fields
+        $(document).on('input change', '.rr-po-field, .rr-group-field', function() {
+            if (($(this).val() || '').trim() !== '') {
+                $(this).removeClass('is-invalid');
+            }
+        });
+
         // Save All POs Alone button
         $(document).on('click', '#save_all_pos_btn', function() {
             if (extractedPosData.length === 0) {
@@ -326,6 +333,76 @@
                     // D-Mart serialization
                     if ($pane.find('#cartonQtyTable, [id^="cartonQtyTable"]').length) {
                         cartonRecalcPane($pane);
+                    }
+
+                    // Rare Rabbit sync & required validation
+                    if ($pane.find('.rr-po-field, .rr-group-field').length) {
+                        let $firstInvalid = null;
+                        let missingLabels = [];
+
+                        $pane.find('.rr-po-field').each(function() {
+                            let $el = $(this);
+                            let field = $el.data('field');
+                            let val = ($el.val() || '').trim();
+                            if (val === '') {
+                                $el.addClass('is-invalid');
+                                if (!$firstInvalid) $firstInvalid = $el;
+                                let label = $el.data('label') || field;
+                                if (missingLabels.indexOf(label) === -1) missingLabels.push(label);
+                            } else {
+                                $el.removeClass('is-invalid');
+                            }
+                            if (p.po_details && field) {
+                                p.po_details[field] = val;
+                            }
+                            if (field) {
+                                p[field] = val;
+                            }
+                        });
+
+                        $pane.find('.rr-group-field').each(function() {
+                            let $el = $(this);
+                            let desc = String($el.data('desc') || '').trim();
+                            let field = $el.data('field');
+                            let val = ($el.val() || '').trim();
+                            if (val === '') {
+                                $el.addClass('is-invalid');
+                                if (!$firstInvalid) $firstInvalid = $el;
+                                let label = $el.data('label') || field;
+                                if (missingLabels.indexOf(label) === -1) missingLabels.push(label);
+                            } else {
+                                $el.removeClass('is-invalid');
+                            }
+                            if (Array.isArray(p.po_items)) {
+                                p.po_items.forEach(function(item) {
+                                    if (String(item.description || '').trim() === desc) {
+                                        item[field] = val;
+                                    }
+                                });
+                            }
+                        });
+
+                        if ($firstInvalid) {
+                            let $tabBtn = $('#po-tab-' + i);
+                            if ($tabBtn.length) {
+                                $tabBtn.tab('show');
+                            }
+                            let $collapse = $firstInvalid.closest('.accordion-collapse');
+                            if ($collapse.length && !$collapse.hasClass('show')) {
+                                $collapse.collapse('show');
+                            }
+                            setTimeout(function() {
+                                $firstInvalid.focus();
+                            }, 200);
+
+                            Swal.fire({
+                                icon: 'warning',
+                                title: 'Required Fields Missing',
+                                text: `In PO "${p.po_num}", please fill in all required fields: ${missingLabels.join(', ')}.`,
+                                confirmButtonText: 'OK'
+                            });
+                            return;
+                        }
                     }
                 }
             }

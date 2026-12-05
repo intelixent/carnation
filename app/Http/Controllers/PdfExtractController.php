@@ -417,6 +417,28 @@ class PdfExtractController extends BaseController
                 $isMultiPo = $vendor_id === "9" && is_array($data) && array_is_list($data);
 
                 if ($isMultiPo) {
+                    foreach ($data as $poIndex => $singlePo) {
+                        $poLabel = $singlePo['order_no'] ?? ('PO #' . ($poIndex + 1));
+
+                        if (trim((string) ($singlePo['brand'] ?? '')) === '' || trim((string) ($singlePo['brand_channel'] ?? '')) === '') {
+                            return response()->json([
+                                'success' => false,
+                                'message' => "Brand and Brand Channel are required for {$poLabel}.",
+                            ]);
+                        }
+
+                        foreach ($singlePo['po_items'] ?? [] as $item) {
+                            foreach (['style_code' => 'Style Code', 'category' => 'Category', 'style' => 'Style', 'color' => 'Colour', 'pallete' => 'Pallete'] as $key => $label) {
+                                if (trim((string) ($item[$key] ?? '')) === '') {
+                                    return response()->json([
+                                        'success' => false,
+                                        'message' => "{$label} is required for all items in {$poLabel}.",
+                                    ]);
+                                }
+                            }
+                        }
+                    }
+
                     $createdIds = [];
 
                     foreach ($data as $singlePo) {
@@ -693,6 +715,8 @@ class PdfExtractController extends BaseController
                     'po_qty'           => (float) str_replace(',', '', $po_details['total_qty'] ?? 0),
                     'colors'           => $this->extractRareRabbitColors($po_details),
                     'article_info'     => json_encode([
+                        'brand'               => $po_details['brand'] ?? null,
+                        'brand_channel'       => $po_details['brand_channel'] ?? null,
                         'category'            => $po_details['category'] ?? null, // <-- NEW: e.g. "MEN - T-SHIRT", read off the item table's group header
                         'channel'             => $po_details['channel'] ?? null,
                         'warehouse_gst_state' => $po_details['warehouse_gst_state'] ?? null,
@@ -1164,15 +1188,20 @@ class PdfExtractController extends BaseController
         foreach ($po_items as $index => $item) {
             $description = trim($item['description'] ?? '');
             $words = $description !== '' ? explode(' ', $description) : [];
-            $color = $words ? end($words) : null;
+            $defaultColor = $words ? end($words) : null;
+            $color = !empty($item['color']) ? trim($item['color']) : $defaultColor;
 
             PoItems::create([
-                'po_id'          => $po_id,
-                'sno'            => $index + 1,
-                'article_number' => $item['ean'] ?? null,
-                'content'        => $description,
-                'color'          => $color,
-                'size'           => $item['size'] ?? null,
+                'po_id'             => $po_id,
+                'sno'               => $index + 1,
+                'article_number'    => $item['ean'] ?? null,
+                'content'           => $description,
+                'style_description' => !empty($item['style_code']) ? trim($item['style_code']) : null,
+                'type'              => !empty($item['category']) ? trim($item['category']) : null,
+                'product_character' => !empty($item['style']) ? trim($item['style']) : null,
+                'color'             => $color,
+                'color_code'        => !empty($item['pallete']) ? trim($item['pallete']) : null,
+                'size'              => $item['size'] ?? null,
                 'qty'            => (int) str_replace(',', '', $item['quantity'] ?? 0),
                 'uom'            => $item['uom'] ?? null,
                 'unit_price'     => $this->cleanNumber($item['rate'] ?? 0),

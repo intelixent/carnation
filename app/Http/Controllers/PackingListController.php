@@ -766,15 +766,21 @@ class PackingListController extends BaseController
                 ];
             }
         } elseif ($vendorId == 7) {
-            // Vendor 7 logic - directly from po_items
+            // Vendor 7 logic - use pack_qty from PackingListConfigItem for the po_item
             $poItems = PoItems::where('po_id', $poId)
                 ->where('color', $color)
                 ->where('location', $location)
                 ->where('article_number', $article)
                 ->get();
 
+            $configItemsByPoItemId = PackingListConfigItem::where('po_id', $poId)
+                ->whereIn('po_item_id', $poItems->pluck('id'))
+                ->get()
+                ->keyBy('po_item_id');
+
             foreach ($poItems as $poItem) {
-                $maxQty = $poItem->qty;
+                $configItem = $configItemsByPoItemId->get($poItem->id);
+                $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId, $location) {
                     $q->where('po_id', $poId)->where('location', $location);
@@ -794,7 +800,7 @@ class PackingListController extends BaseController
                     'max_qty'        => $maxQty,
                     'packed_qty'     => $packedQty,
                     'remaining_qty'  => $remainingQty,
-                    'config_item_id' => null, // No config for vendor 7
+                    'config_item_id' => $configItem ? $configItem->id : null,
                     'po_item_id'     => $poItem->id,
                 ];
             }
@@ -997,7 +1003,7 @@ class PackingListController extends BaseController
                 }
             }
         } elseif ($vendorId == 7) {
-            // For vendor 7, check po_items directly for the specific location and color
+            // For vendor 7, check remaining pack_qty from config for the specific location and color
             if (!$location) {
                 return false;
             }
@@ -1007,8 +1013,14 @@ class PackingListController extends BaseController
                 ->where('location', $location)
                 ->get();
 
+            $configItemsByPoItemId = PackingListConfigItem::where('po_id', $poId)
+                ->whereIn('po_item_id', $poItems->pluck('id'))
+                ->get()
+                ->keyBy('po_item_id');
+
             foreach ($poItems as $poItem) {
-                $maxQty = $poItem->qty;
+                $configItem = $configItemsByPoItemId->get($poItem->id);
+                $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId, $location) {
                     $q->where('po_id', $poId)->where('location', $location);
@@ -1438,7 +1450,7 @@ class PackingListController extends BaseController
                             ->where('size', $size['size'])
                             ->first();
                     } elseif ($vendorId == 7) {
-                        // Vendor 7 logic - direct from po_items
+                        // Vendor 7 logic - use pack_qty from PackingListConfigItem
                         $poItem = PoItems::where('po_id', $po_id)
                             ->where('article_number', $carton['article_number'])
                             ->where('color', $color)
@@ -1450,7 +1462,11 @@ class PackingListController extends BaseController
                             return response()->json(['error' => "Item not found for size {$size['size']} in location {$location}"], 400);
                         }
 
-                        $maxQty = $poItem->qty;
+                        $configItem = PackingListConfigItem::where('po_id', $po_id)
+                            ->where('po_item_id', $poItem->id)
+                            ->first();
+
+                        $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                         $alreadyPacked = PackingListItem::whereHas('packingList', function ($q) use ($po_id, $location) {
                             $q->where('po_id', $po_id);
@@ -3616,14 +3632,16 @@ class PackingListController extends BaseController
                         // article number. category-style-colour is the po_item's
                         // "content" value as-is (it already ends with the colour,
                         // e.g. "RARE RABBIT CALLUM PRIMARY NAVY") plus the size.
-                        $styleCode = $articleNumber;
+                        $styleCode = !empty($firstItem->po_item->style_description)
+                            ? $firstItem->po_item->style_description
+                            : $articleNumber;
                         $categoryStyleColor = trim($styleDescriptionsDisplay ?: '')
                             . ',' . $joinWithAmpersand([$size]);
 
                         $positionGroups[] = [
                             'position' => $position,
                             'article_number'  => $articleNumber,
-                            'color'           => $color,
+                            'color'           => !empty($firstItem->po_item->color) ? $firstItem->po_item->color : $color,
                             'size'            => $size,
                             'ctn_first'       => $firstName,
                             'ctn_last'        => $lastName,
@@ -3639,6 +3657,9 @@ class PackingListController extends BaseController
                             'mrp'             => $mrp,
                             'po_item_id'      => $poItemId,
                             'style_code'      => $styleCode,
+                            'category'        => $firstItem->po_item->type ?? '',
+                            'style'           => $firstItem->po_item->product_character ?? '',
+                            'pallete'         => $firstItem->po_item->color_code ?? '',
                             'category_style_color' => $categoryStyleColor,
                             'is_mixed'        => false
                         ];
@@ -3751,7 +3772,9 @@ class PackingListController extends BaseController
                     foreach ($representativeItems as $idx => $item) {
                         $styleCodeParts[] = $idx === 0 ? $item->article_number : substr($item->article_number, -4);
                     }
-                    $styleCode = $joinWithAmpersand($styleCodeParts);
+                    $styleCode = !empty($firstItem->po_item->style_description)
+                        ? $firstItem->po_item->style_description
+                        : $joinWithAmpersand($styleCodeParts);
 
                     // Category-Style+Colour: the po_item's "content" value as-is
                     // (already ends with the colour), then the sizes present.
@@ -3771,7 +3794,7 @@ class PackingListController extends BaseController
                     $positionGroupsMixed[] = [
                         'position' => 9999,
                         'article_number'  => $firstItem->article_number,
-                        'color'           => $firstItem->color,
+                        'color'           => !empty($firstItem->po_item->color) ? $firstItem->po_item->color : $firstItem->color,
                         'size'            => 'Mixed',
                         'ctn_first'       => $firstName,
                         'ctn_last'        => $lastName,
@@ -3787,6 +3810,9 @@ class PackingListController extends BaseController
                         'mrp'             => $mrp,
                         'po_item_id'      => $poItemId,
                         'style_code'      => $styleCode,
+                        'category'        => $firstItem->po_item->type ?? '',
+                        'style'           => $firstItem->po_item->product_character ?? '',
+                        'pallete'         => $firstItem->po_item->color_code ?? '',
                         'category_style_color' => $categoryStyleColor,
                         'is_mixed'        => true
                     ];
@@ -4178,11 +4204,31 @@ class PackingListController extends BaseController
             $currentDispatchNumber = 1;
         }
 
+        $garmentWeights = [];
+        if ($packingList->po_id) {
+            $garmentWeights = PackingListConfigItem::where('po_id', $packingList->po_id)
+                ->where('status', 0)
+                ->orderBy('position', 'asc')
+                ->get()
+                ->mapWithKeys(function ($item) {
+                    return [$item->size => (float) $item->weight_per_piece];
+                })
+                ->toArray();
+        }
+
+        $linkedInvoice = \App\Models\InvoiceMaster::where('status', 0)
+            ->whereRaw('FIND_IN_SET(?, pack_ids)', [$packingList->id])
+            ->orderBy('id', 'desc')
+            ->first(['ref_no', 'inv_date']);
+
         //
         // 3. PASS ALL DATA TO VIEW
         //
         $viewData = [
             'packing_list'             => $packingList,
+            'garmentWeights'           => $garmentWeights,
+            'invoiceNo'                => $linkedInvoice->ref_no ?? '',
+            'invoiceDate'              => $linkedInvoice->inv_date ?? '',
             'all_sizes'                => $allSizes,
             'packed_quantities'        => $packedQuantities,
             'ordered_quantities'       => $orderedQuantities,

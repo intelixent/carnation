@@ -9,6 +9,7 @@ use App\Models\VendorMaster;
 use App\Models\PoMaster;
 use App\Models\PoItems;
 use App\Models\PoSizes;
+use App\Models\PoDmartSizes;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\PackingListMaster;
 use App\Models\PackingListItem;
@@ -234,6 +235,67 @@ class InvoiceController extends BaseController
         }
     }
 
+    /**
+     * Extract description, style, HSN code, UOM, and base unit price for D-Mart (vendor_id = 8).
+     */
+    private function getDmartItemMeta($po_details, array $articleInfo): array
+    {
+        $dmartRow = PoDmartSizes::where('po_id', $po_details->id)->first();
+        $firstPoItem = $articleInfo['po_items'][0] ?? [];
+
+        $rawDesc = $dmartRow->article_description ?? ($firstPoItem['description'] ?? '');
+        // Strip trailing size/price/HSN suffix such as " SXL@299CN[HSN Code:61099090] ..."
+        $cleanDesc = preg_replace('/\s+\S+@.*$/', '', $rawDesc);
+        $cleanDesc = preg_replace('/\s*\[HSN Code:.*$/i', '', $cleanDesc);
+        $cleanDesc = trim($cleanDesc) ?: trim($rawDesc);
+
+        $hsnCode = $dmartRow->hsn_code ?? ($firstPoItem['hsn'] ?? '');
+
+        $unitPrice = floatval($po_details->po_unit_price ?? 0);
+        if ($unitPrice <= 0) {
+            $unitPrice = floatval($firstPoItem['net_price'] ?? ($firstPoItem['b_price'] ?? 0));
+        }
+
+        return [
+            'description' => $cleanDesc,
+            'style'       => $cleanDesc,
+            'hsn_code'    => $hsnCode,
+            'unit_price'  => $unitPrice,
+            'uom'         => 'PCS',
+        ];
+    }
+
+    /**
+     * Extract description, style, HSN code, UOM, and unit price for Rare Rabbit (vendor_id = 9).
+     */
+    private function getRareRabbitItemMeta($po_details, array $articleInfo, $itm): array
+    {
+        $brand = trim($articleInfo['brand'] ?? '');
+        $itemStyle = trim($itm->product_character ?? '');
+
+        $description = trim($brand . ($brand && $itemStyle ? ' ' : '') . $itemStyle);
+        if ($description === '') {
+            $description = trim($itm->content ?? '');
+        }
+
+        $styleCode = !empty($itm->style_description)
+            ? trim($itm->style_description)
+            : ($itm->article_number ?? '');
+
+        $unitPrice = floatval($itm->unit_price ?? 0);
+        if ($unitPrice <= 0) {
+            $unitPrice = floatval($po_details->po_unit_price ?? 0);
+        }
+
+        return [
+            'description' => $description,
+            'style'       => $styleCode,
+            'hsn_code'    => $itm->hsn_code ?? '',
+            'unit_price'  => $unitPrice,
+            'uom'         => $itm->uom ?? 'PCS',
+        ];
+    }
+
     private function getInvoicePreviewData($invoiceId)
     {
         $invoice = InvoiceMaster::with(['po.vendor'])->findOrFail($invoiceId);
@@ -325,6 +387,24 @@ class InvoiceController extends BaseController
                             $style = $itm->article_number;
                         }
                     }
+                    break;
+
+                case 8:
+                    $dmartMeta = $this->getDmartItemMeta($po_details, $articleInfo);
+                    $description = $dmartMeta['description'];
+                    $style = $dmartMeta['style'];
+                    $hsn_code = $dmartMeta['hsn_code'];
+                    $uom = $dmartMeta['uom'];
+                    $unit_price = $dmartMeta['unit_price'];
+                    break;
+
+                case 9:
+                    $rrMeta = $this->getRareRabbitItemMeta($po_details, $articleInfo, $itm);
+                    $description = $rrMeta['description'];
+                    $style = $rrMeta['style'];
+                    $hsn_code = $rrMeta['hsn_code'];
+                    $uom = $rrMeta['uom'];
+                    $unit_price = $rrMeta['unit_price'];
                     break;
 
                 default:
@@ -551,6 +631,24 @@ class InvoiceController extends BaseController
                                 $style = $itm->article_number;
                             }
                         }
+                        break;
+
+                    case 8:
+                        $dmartMeta = $this->getDmartItemMeta($po_details, $articleInfo);
+                        $description = $dmartMeta['description'];
+                        $style = $dmartMeta['style'];
+                        $hsn_code = $dmartMeta['hsn_code'];
+                        $uom = $dmartMeta['uom'];
+                        $unit_price = $dmartMeta['unit_price'];
+                        break;
+
+                    case 9:
+                        $rrMeta = $this->getRareRabbitItemMeta($po_details, $articleInfo, $itm);
+                        $description = $rrMeta['description'];
+                        $style = $rrMeta['style'];
+                        $hsn_code = $rrMeta['hsn_code'];
+                        $uom = $rrMeta['uom'];
+                        $unit_price = $rrMeta['unit_price'];
                         break;
 
                     default:
@@ -1293,6 +1391,16 @@ class InvoiceController extends BaseController
                     }
                     break;
 
+                case 8:
+                    $dmartMeta = $this->getDmartItemMeta($po_details, $articleInfo);
+                    $unit_price = $dmartMeta['unit_price'];
+                    break;
+
+                case 9:
+                    $rrMeta = $this->getRareRabbitItemMeta($po_details, $articleInfo, $itm);
+                    $unit_price = $rrMeta['unit_price'];
+                    break;
+
                 default:
                     // Use PO VCP price (already set as default)
                     break;
@@ -1641,6 +1749,24 @@ class InvoiceController extends BaseController
                     }
                     break;
 
+                case 8:
+                    $dmartMeta = $this->getDmartItemMeta($po_details, $articleInfo);
+                    $description = $dmartMeta['description'];
+                    $style = $dmartMeta['style'];
+                    $hsn_code = $dmartMeta['hsn_code'];
+                    $uom = $dmartMeta['uom'];
+                    $unit_price = $dmartMeta['unit_price'];
+                    break;
+
+                case 9:
+                    $rrMeta = $this->getRareRabbitItemMeta($po_details, $articleInfo, $itm);
+                    $description = $rrMeta['description'];
+                    $style = $rrMeta['style'];
+                    $hsn_code = $rrMeta['hsn_code'];
+                    $uom = $rrMeta['uom'];
+                    $unit_price = $rrMeta['unit_price'];
+                    break;
+
                 default:
                     $description = $articleInfo['Article description'] ?? '';
                     $style = $articleInfo['ARTICLE'] ?? '';
@@ -1680,7 +1806,9 @@ class InvoiceController extends BaseController
 
         // Calculate totals
         $totalQty = $packedItems->sum('total_quantity');
-        $totalAmount = $totalQty * $poUnitPrice;
+        $totalAmount = in_array($vendor->id, [8, 9], true)
+            ? collect($detailedItems)->sum('amount')
+            : ($totalQty * $poUnitPrice);
         $discountPct = $vendor->discount ?? 0;
         $totalDiscount = ($totalAmount * $discountPct) / 100;
         $totalTaxable = $totalAmount - $totalDiscount;
