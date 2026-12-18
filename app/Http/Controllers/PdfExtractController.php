@@ -16,6 +16,11 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use App\Models\JobOrderMaster;
+use App\Models\PackingListMaster;
+use App\Models\PackingListConfigMaster;
+use App\Models\PackingListConfigItem;
+use App\Models\InvoiceMaster;
+use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
 class PdfExtractController extends BaseController
@@ -111,6 +116,8 @@ class PdfExtractController extends BaseController
                 <i class="fas fa-download me-1"></i>Download PO
             </a></li>';
                 }
+
+                $viewDetails .= '<li><a class="dropdown-item text-danger delete-po" data-id="' . $row->id . '" href="javascript:void(0);">Delete</a></li>';
 
                 return '<div class="dropdown">
                 <button class="btn btn-sm btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">' . $displayText . '</button>
@@ -1429,5 +1436,63 @@ class PdfExtractController extends BaseController
             'success' => true,
             'message' => 'Purchase Order amended successfully.',
         ]);
+    }
+
+    public function delete(Request $request)
+    {
+        try {
+            $po = PoMaster::whereIn('status', [0, 1])->find($request->id);
+            if (!$po) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'PO not found!'
+                ], 404);
+            }
+
+            if (PackingListMaster::where('po_id', $po->id)->where('status', '!=', 2)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete PO because a packing list has been added for it.'
+                ], 400);
+            }
+
+            if (InvoiceMaster::where('po_id', $po->id)->where('status', '!=', 2)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete PO because an invoice has been added for it.'
+                ], 400);
+            }
+
+            DB::beginTransaction();
+
+            PoItems::where('po_id', $po->id)->update(['status' => 2]);
+            PoSizes::where('po_id', $po->id)->update(['status' => 2]);
+            PoDmartSizes::where('po_id', $po->id)->update(['status' => 2]);
+            PackingListConfigItem::where('po_id', $po->id)->update(['status' => 2]);
+            PackingListConfigMaster::where('po_id', $po->id)->update(['status' => 2]);
+
+            $po->status = 2;
+            $po->deleted_at = now();
+            $po->save();
+
+            if ($po->po_job_id && !PoMaster::where('po_job_id', $po->po_job_id)->whereIn('status', [0, 1])->exists()) {
+                JobOrderMaster::where('id', $po->po_job_id)
+                    ->where('status', 1)
+                    ->update(['status' => 0]);
+            }
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'PO deleted successfully!'
+            ]);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json([
+                'success' => false,
+                'message' => 'Error: ' . $e->getMessage()
+            ], 500);
+        }
     }
 }

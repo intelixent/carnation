@@ -95,6 +95,8 @@ class InvoiceController extends BaseController
                 ->where('plm.po_id', $poId)
                 ->where('plm.pack_status', 1)
                 ->where('plm.vendor_id', $vendor_id)
+                ->where('pli.status', '!=', 2)
+                ->where('plm.status', '!=', 2)
                 ->groupBy('pli.packing_list_id', 'plm.pack_ref_no', 'pli.country')
                 ->get();
         } else {
@@ -111,6 +113,8 @@ class InvoiceController extends BaseController
                 )
                 ->where('plm.po_id', $poId)
                 ->where('plm.pack_status', 1)
+                ->where('pli.status', '!=', 2)
+                ->where('plm.status', '!=', 2)
                 ->groupBy('pli.packing_list_id', 'plm.pack_ref_no')
                 ->get();
         }
@@ -132,7 +136,8 @@ class InvoiceController extends BaseController
         $invoiceNo = $request->invoice_no;
         $currentId = $request->current_id ?? null;
 
-        $query = InvoiceMaster::where('ref_no', $invoiceNo);
+        $query = InvoiceMaster::where('ref_no', $invoiceNo)
+            ->where('status', '!=', 2);
 
         // Exclude current invoice if ID is provided (for updates)
         if ($currentId) {
@@ -944,7 +949,7 @@ class InvoiceController extends BaseController
             // If status = 3, also update reached_date
             if ($statusId == 3 && $selectedDate) {
                 foreach ($ids as $invoiceId) {
-                    $invoice = InvoiceMaster::find($invoiceId);
+                    $invoice = InvoiceMaster::where('status', '!=', 2)->find($invoiceId);
 
                     if ($invoice) {
                         // Decode existing GRN details or start fresh
@@ -1867,7 +1872,7 @@ class InvoiceController extends BaseController
         try {
             DB::beginTransaction();
 
-            $invoice = InvoiceMaster::find($invoiceId);
+            $invoice = InvoiceMaster::where('status', '!=', 2)->find($invoiceId);
             if (!$invoice) {
                 return response()->json([
                     'success' => false,
@@ -1881,6 +1886,7 @@ class InvoiceController extends BaseController
             if (!empty($packIds)) {
                 // Fetch the packing lists in ascending order of ID
                 $packingLists = PackingListMaster::whereIn('id', $packIds)
+                    ->where('status', '!=', 2)
                     ->orderBy('id', 'asc')
                     ->get();
 
@@ -1905,9 +1911,10 @@ class InvoiceController extends BaseController
                 }
             }
 
-            // Delete invoice history and invoice record
-            InvoiceHistoryMaster::where('invoice_id', $invoice->id)->delete();
-            $invoice->delete();
+            // Soft-delete invoice history and invoice record based on status
+            InvoiceHistoryMaster::where('invoice_id', $invoice->id)->update(['status' => 2]);
+            $invoice->status = 2;
+            $invoice->save();
 
             DB::commit();
 

@@ -8,6 +8,7 @@ use App\Models\VendorMaster;
 use App\Models\SizeChartMaster;
 use App\Models\JobOrderMaster;
 use App\Models\JobOrderSizeMaster;
+use App\Models\PoMaster;
 use Yajra\DataTables\Facades\DataTables;
 
 class JobOrderController extends BaseController
@@ -348,7 +349,7 @@ class JobOrderController extends BaseController
         try {
             $job_order = JobOrderMaster::find($request->id);
             if ($job_order) {
-                if ($job_order->status != 0) {
+                if ($job_order->status != 0 || PoMaster::where('po_job_id', $job_order->id)->whereIn('status', [0, 1])->exists()) {
                     return response()->json([
                         'success' => false,
                         'message' => 'Cannot delete assigned job order.'

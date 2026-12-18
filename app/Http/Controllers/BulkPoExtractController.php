@@ -620,7 +620,12 @@ class BulkPoExtractController extends BaseController
                     $poNo = $prefixSetting->format . str_pad($currentNumber, 5, '0', STR_PAD_LEFT);
 
                     // Determine Job Order Type from Size Chart Master for the first size
-                    $sizeChartRows = SizeChartMaster::where('vendor_id', $vendor_id)->whereIn('status', [0, 1])->get();
+                    $sizeChartRows = SizeChartMaster::where('vendor_id', $vendor_id)->whereIn('status', [0, 1])->orderBy('id', 'asc')->get();
+                    $sizeOrderMap = [];
+                    foreach ($sizeChartRows as $sIdx => $scRow) {
+                        $cleanScSz = strtoupper(preg_replace('/\s+/', '', $scRow->size));
+                        $sizeOrderMap[$cleanScSz] = $sIdx + 1;
+                    }
                     $jobType = $article_info['Article group'] ?? 'POLOS';
 
                     if (!empty($po_items)) {
@@ -789,10 +794,16 @@ class BulkPoExtractController extends BaseController
                         'created_at' => now(),
                     ]);
 
-                    foreach ($savedPoItems as $savedPi) {
+                    $sortedPoItemsForConfig = $savedPoItems->sortBy(function ($pi) use ($sizeOrderMap) {
+                        $cleanSz = strtoupper(preg_replace('/\s+/', '', $pi->size));
+                        return $sizeOrderMap[$cleanSz] ?? 999;
+                    });
+
+                    foreach ($sortedPoItemsForConfig as $savedPi) {
                         $cleanSz = strtoupper(preg_replace('/\s+/', '', $savedPi->size));
                         $cap = in_array($cleanSz, ['9/10Y', '11/12Y', '13/14Y', 'XL', 'XXL', 'XXXL']) ? 50 : 60;
                         $packQty = floor($savedPi->qty * (1 + (($singlePo['vendor_excess'] ?? 0) / 100)));
+                        $position = $sizeOrderMap[$cleanSz] ?? 999;
 
                         PackingListConfigItem::create([
                             'config_id' => $configMaster->id,
@@ -805,7 +816,7 @@ class BulkPoExtractController extends BaseController
                             'pack_qty' => $packQty,
                             'per_carton_qty' => $cap,
                             'weight_per_piece' => 0.25,
-                            'position' => 1,
+                            'position' => $position,
                             'created_by' => auth()->id(),
                             'created_at' => now(),
                             'status' => 0,
