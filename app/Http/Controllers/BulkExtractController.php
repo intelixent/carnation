@@ -1795,6 +1795,13 @@ class BulkExtractController extends BaseController
                         ]);
 
                         // Also update / create PackingListConfigItem for each size in this Color
+                        $sizeChartRows = SizeChartMaster::where('vendor_id', $vendor_id)->whereIn('status', [0, 1])->orderBy('id', 'asc')->get();
+                        $sizeOrderMap = [];
+                        foreach ($sizeChartRows as $sIdx => $scRow) {
+                            $cleanScSz = strtoupper(preg_replace('/\s+/', '', $scRow->size));
+                            $sizeOrderMap[$cleanScSz] = $sIdx + 1;
+                        }
+
                         $sizeTotals = $plData['size_totals'] ?? [];
                         foreach ($sizeTotals as $szName => $szPackQty) {
                             $matchingPi = $poItems->first(function ($pi) use ($colorName, $szName) {
@@ -1802,6 +1809,8 @@ class BulkExtractController extends BaseController
                                         strcasecmp(trim($pi->size), trim($szName)) === 0;
                             });
                             $poQty = $matchingPi ? $matchingPi->qty : $szPackQty;
+                            $cleanSz = strtoupper(preg_replace('/\s+/', '', $szName));
+                            $position = $sizeOrderMap[$cleanSz] ?? 999;
 
                             PackingListConfigItem::updateOrCreate(
                                 [
@@ -1817,7 +1826,7 @@ class BulkExtractController extends BaseController
                                     'pack_qty' => $szPackQty,
                                     'per_carton_qty' => 60,
                                     'weight_per_piece' => 0.25,
-                                    'position' => 1,
+                                    'position' => $position,
                                     'created_by' => auth()->id(),
                                     'created_at' => now(),
                                     'status' => 0,

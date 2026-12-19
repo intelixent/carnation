@@ -16,6 +16,8 @@ use App\Models\PackingListConfigMaster;
 use App\Models\PackingListConfigItem;
 use App\Models\PackingListLpNumber;
 use App\Models\PoDmartSizes;
+use App\Models\InvoiceMaster;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Http\Controllers\DmartPackingListController;
@@ -455,16 +457,33 @@ class PackingListController extends BaseController
         }
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $packingLists = PackingListMaster::where('status', 0)
-            ->orderBy('id', 'desc')
+        $vendors = VendorMaster::whereIn('status', [0, 1])
+            ->orderBy('id', 'asc')
             ->get();
+
+        $query = PackingListMaster::with(['po.vendor', 'vendor'])
+            ->where('status', 0)
+            ->orderBy('id', 'desc');
+
+        if ($request->filled('vendor_id')) {
+            $query->where('vendor_id', $request->vendor_id);
+        }
+
+        if ($request->filled('pack_status')) {
+            $query->where('pack_status', $request->pack_status);
+        }
+
+        $packingLists = $query->get();
 
         $page_data = [
             'page_title' => "Master",
             'page_main_title' => "Packing List",
             'packingLists' => $packingLists,
+            'vendors' => $vendors,
+            'selectedVendor' => $request->vendor_id,
+            'selectedStatus' => $request->pack_status,
             'isSuperAdmin' => $this->isSuperAdmin,
         ];
 
@@ -528,7 +547,10 @@ class PackingListController extends BaseController
         $search = $request->input('q');
 
         $results = PoMaster::with('vendor')
-            ->whereHas('packingListConfigs')
+            ->whereIn('status', [0, 1])
+            ->whereHas('packingListConfigs', function ($q) {
+                $q->where('status', '!=', 2);
+            })
             ->where(function ($query) use ($search) {
                 $query->where('po_num', 'like', "%{$search}%")
                     ->orWhere('po_job_num', 'like', "%{$search}%")
@@ -712,8 +734,9 @@ class PackingListController extends BaseController
 
                 // Calculate packed quantity for this size
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $article)
                     ->where('color', $color)
                     ->where('country', $country)
@@ -746,8 +769,9 @@ class PackingListController extends BaseController
                 $maxQty = $item->pack_qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('color', $color)
                     ->where('size', $size)
                     ->sum('quantity');
@@ -783,8 +807,9 @@ class PackingListController extends BaseController
                 $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId, $location) {
-                    $q->where('po_id', $poId)->where('location', $location);
+                    $q->where('po_id', $poId)->where('location', $location)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $article)
                     ->where('color', $color)
                     ->where('size', $poItem->size)
@@ -812,6 +837,9 @@ class PackingListController extends BaseController
                 ->whereHas('poItem', function ($q) use ($article) {
                     $q->where('article_number', $article);
                 })
+                ->when($color, function ($q) use ($color) {
+                    $q->where('color', $color);
+                })
                 ->with(['poItem', 'config'])
                 ->get();
 
@@ -819,9 +847,13 @@ class PackingListController extends BaseController
                 $maxQty = $item->pack_qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $article)
+                    ->when($color, function ($q) use ($color) {
+                        $q->where('color', $color);
+                    })
                     ->where('size', $item->size)
                     ->sum('quantity');
 
@@ -865,7 +897,8 @@ class PackingListController extends BaseController
 
         // Build query based on vendor type
         $query = PackingListMaster::where('po_id', $poId)
-            ->where('color', $color);
+            ->where('color', $color)
+            ->where('status', '!=', 2);
 
         // Filter by location for vendor 7
         if ($vendorId == 7 && $location) {
@@ -893,7 +926,8 @@ class PackingListController extends BaseController
 
         $allPackingListsData = [];
         foreach ($packingLists as $packingList) {
-            $itemsQuery = PackingListItem::where('packing_list_id', $packingList->id);
+            $itemsQuery = PackingListItem::where('packing_list_id', $packingList->id)
+                ->where('status', '!=', 2);
 
             // Filter items by article_number and country for vendor 2
             if ($vendorId == 2 && $articleNumber) {
@@ -964,8 +998,9 @@ class PackingListController extends BaseController
                 $maxQty = $poItem->qty;
 
                 $packedQtyQuery = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $articleNumber)
                     ->where('color', $color)
                     ->where('size', $poItem->size);
@@ -992,8 +1027,9 @@ class PackingListController extends BaseController
             foreach ($configItems as $item) {
                 $maxQty = $item->pack_qty;
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('color', $color)
                     ->where('size', $item->size)
                     ->sum('quantity');
@@ -1023,8 +1059,9 @@ class PackingListController extends BaseController
                 $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                 $packedQty = PackingListItem::whereHas('packingList', function ($q) use ($poId, $location) {
-                    $q->where('po_id', $poId)->where('location', $location);
+                    $q->where('po_id', $poId)->where('location', $location)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $poItem->article_number)
                     ->where('color', $color)
                     ->where('size', $poItem->size)
@@ -1050,8 +1087,9 @@ class PackingListController extends BaseController
                 $articleNumber = $item->poItem ? $item->poItem->article_number : null;
 
                 $packedQuery = PackingListItem::whereHas('packingList', function ($q) use ($poId) {
-                    $q->where('po_id', $poId);
+                    $q->where('po_id', $poId)->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('color', $color)
                     ->where('size', $item->size);
 
@@ -1166,7 +1204,8 @@ class PackingListController extends BaseController
         // Check if packing list master already exists for this combination
         $existingPackingListQuery = PackingListMaster::where('po_id', $poId)
             ->where('color', $color)
-            ->where('pack_status', 0);
+            ->where('pack_status', 0)
+            ->where('status', '!=', 2);
 
         if ($vendorId == 7) {
             $existingPackingListQuery->where('location', $location);
@@ -1221,6 +1260,10 @@ class PackingListController extends BaseController
                 $totalPackQty   = $group->sum('pack_qty');
 
                 $actualPackedQty = PackingListItem::whereIn('po_item_id', $poItemIds)
+                    ->whereHas('packingList', function ($q) {
+                        $q->where('status', '!=', 2);
+                    })
+                    ->where('status', '!=', 2)
                     ->where('size', $size)
                     ->sum('quantity');
 
@@ -1313,6 +1356,7 @@ class PackingListController extends BaseController
         try {
             // Count existing packing lists for this PO only (all colors)
             $existingCount = PackingListMaster::where('po_id', $po_id)
+                ->where('status', '!=', 2)
                 ->count();
             $suffix = $existingCount + 1;
             $generatedPackRefNo = "{$po->po_job_num}/{$suffix}";
@@ -1321,7 +1365,8 @@ class PackingListController extends BaseController
             $searchCriteria = [
                 'po_id' => $po_id,
                 'color' => $selected_color,
-                'pack_status' => 0
+                'pack_status' => 0,
+                'status' => 0,
             ];
 
             $createData = [
@@ -1402,8 +1447,9 @@ class PackingListController extends BaseController
 
                         // Calculate already packed quantity
                         $alreadyPackedQuery = PackingListItem::whereHas('packingList', function ($q) use ($po_id) {
-                            $q->where('po_id', $po_id);
+                            $q->where('po_id', $po_id)->where('status', '!=', 2);
                         })
+                            ->where('status', '!=', 2)
                             ->where('article_number', $carton['article_number'])
                             ->where('color', $color)
                             ->where('size', $size['size']);
@@ -1438,8 +1484,9 @@ class PackingListController extends BaseController
                         $maxQty = $poSize->pack_qty;
 
                         $alreadyPacked = PackingListItem::whereHas('packingList', function ($q) use ($po_id) {
-                            $q->where('po_id', $po_id);
+                            $q->where('po_id', $po_id)->where('status', '!=', 2);
                         })
+                            ->where('status', '!=', 2)
                             ->where('color', $color)
                             ->where('size', $size['size'])
                             ->sum('quantity');
@@ -1469,11 +1516,12 @@ class PackingListController extends BaseController
                         $maxQty = $configItem ? $configItem->pack_qty : $poItem->qty;
 
                         $alreadyPacked = PackingListItem::whereHas('packingList', function ($q) use ($po_id, $location) {
-                            $q->where('po_id', $po_id);
+                            $q->where('po_id', $po_id)->where('status', '!=', 2);
                             if ($location) {
                                 $q->where('location', $location);
                             }
                         })
+                            ->where('status', '!=', 2)
                             ->where('article_number', $carton['article_number'])
                             ->where('color', $color)
                             ->where('size', $size['size'])
@@ -1489,9 +1537,11 @@ class PackingListController extends BaseController
                         $maxQty = $configItem->pack_qty;
 
                         $alreadyPacked = PackingListItem::whereHas('packingList', function ($q) use ($po_id) {
-                            $q->where('po_id', $po_id);
+                            $q->where('po_id', $po_id)->where('status', '!=', 2);
                         })
+                            ->where('status', '!=', 2)
                             ->where('article_number', $carton['article_number'])
+                            ->where('color', $color)
                             ->where('size', $size['size'])
                             ->sum('quantity');
 
@@ -1680,7 +1730,8 @@ class PackingListController extends BaseController
                 ->first();
 
             $maxQty = $poSize ? $poSize->pack_qty : 0;
-            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId))
+            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId)->where('status', '!=', 2))
+                ->where('status', '!=', 2)
                 ->where('color', $color)
                 ->where('size', $item->size)
                 ->sum('quantity');
@@ -1700,8 +1751,10 @@ class PackingListController extends BaseController
                 ->first();
 
             $maxQty = $configItem ? $configItem->pack_qty : 0;
-            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId))
+            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId)->where('status', '!=', 2))
+                ->where('status', '!=', 2)
                 ->where('article_number', $item->article_number)
+                ->where('color', $color)
                 ->where('size', $item->size)
                 ->sum('quantity');
 
@@ -1789,7 +1842,8 @@ class PackingListController extends BaseController
             }
 
             $maxQty = $configItem->pack_qty;
-            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId))
+            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId)->where('status', '!=', 2))
+                ->where('status', '!=', 2)
                 ->where('color', $color)
                 ->where('size', $size)
                 ->where('id', '!=', $itemId)
@@ -1806,8 +1860,10 @@ class PackingListController extends BaseController
             }
 
             $maxQty = $configItem->pack_qty;
-            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId))
+            $packedQty = PackingListItem::whereHas('packingList', fn($q) => $q->where('po_id', $poId)->where('status', '!=', 2))
+                ->where('status', '!=', 2)
                 ->where('article_number', $articleNumber)
+                ->where('color', $color)
                 ->where('size', $size)
                 ->where('id', '!=', $itemId)
                 ->sum('quantity');
@@ -1876,8 +1932,9 @@ class PackingListController extends BaseController
 
                 // Sum of all other items of same size/color in this PO (excluding current item)
                 $packedOthers = PackingListItem::whereHas('packingList', function ($q) use ($validated) {
-                    $q->where('po_id', $validated['po_id']);
+                    $q->where('po_id', $validated['po_id'])->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('color', $color)
                     ->where('size', $size)
                     ->where('id', '!=', $item->id)
@@ -1892,9 +1949,11 @@ class PackingListController extends BaseController
                 $maxQty = $configItem->pack_qty;
 
                 $packedOthers = PackingListItem::whereHas('packingList', function ($q) use ($validated) {
-                    $q->where('po_id', $validated['po_id']);
+                    $q->where('po_id', $validated['po_id'])->where('status', '!=', 2);
                 })
+                    ->where('status', '!=', 2)
                     ->where('article_number', $articleNumber)
+                    ->where('color', $color)
                     ->where('size', $size)
                     ->where('id', '!=', $item->id)
                     ->sum('quantity');
@@ -4350,7 +4409,7 @@ class PackingListController extends BaseController
     public function delete(Request $request)
     {
         try {
-            $packingList = PackingListMaster::find($request->id);
+            $packingList = PackingListMaster::where('status', '!=', 2)->find($request->id);
 
             if (!$packingList) {
                 return response()->json([
@@ -4359,14 +4418,29 @@ class PackingListController extends BaseController
                 ], 404);
             }
 
-            PackingListItem::where('packing_list_id', $packingList->id)->delete();
-            $packingList->delete();
+            $hasInvoice = InvoiceMaster::where('status', '!=', 2)
+                ->whereRaw('FIND_IN_SET(?, REPLACE(pack_ids, " ", "")) > 0', [$packingList->id])
+                ->exists();
+
+            if ($hasInvoice) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot delete packing list because an invoice has been added for it.'
+                ], 400);
+            }
+
+            DB::beginTransaction();
+            PackingListItem::where('packing_list_id', $packingList->id)->update(['status' => 2]);
+            $packingList->status = 2;
+            $packingList->save();
+            DB::commit();
 
             return response()->json([
                 'success' => true,
                 'message' => 'Packing list deleted successfully!'
             ]);
         } catch (\Exception $e) {
+            DB::rollBack();
             return response()->json([
                 'success' => false,
                 'message' => 'Error: ' . $e->getMessage()

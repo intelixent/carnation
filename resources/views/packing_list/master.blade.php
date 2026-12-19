@@ -38,7 +38,7 @@
 
 <div class="container-fluid">
     <!-- BreadCrumbs -->
-    <div class="d-md-flex d-block align-items-center justify-content-between my-4 page-header-breadcrumb">
+    <!-- <div class="d-md-flex d-block align-items-center justify-content-between my-4 page-header-breadcrumb">
         <div class="my-auto">
             <h5 class="page-title fs-21 mb-1">@yield('pagetitle')</h5>
             <nav>
@@ -48,7 +48,7 @@
                 </ol>
             </nav>
         </div>
-    </div>
+    </div> -->
     <!-- BreadCrumbs -->
 
     <div class="modal fade" id="detail_modal"></div>
@@ -74,6 +74,62 @@
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mt-2">
+        <div class="col-xl-12">
+            <div class="card">
+                <div class="card-body p-2">
+                    <div class="accordion accordion-primary" id="accordionPackingListFilter">
+                        <div class="accordion-item">
+                            <h2 class="accordion-header" id="headingPackingListFilter">
+                                <button class="accordion-button py-2 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapsePackingListFilter" aria-expanded="false" aria-controls="collapsePackingListFilter">
+                                    Filters
+                                </button>
+                            </h2>
+                            <div id="collapsePackingListFilter" class="accordion-collapse collapse" aria-labelledby="headingPackingListFilter" data-bs-parent="#accordionPackingListFilter">
+                                <div class="accordion-body p-2">
+                                    <form method="GET" action="{{ route('packing_list_master') }}">
+                                        <div class="row mb-2">
+                                            <div class="col-sm-4">
+                                                <div class="form-group">
+                                                    <label for="vendor_id" class="form-label small">Vendor</label>
+                                                    <select name="vendor_id" id="vendor_id" class="form-control select2">
+                                                        <option value="">All Vendors</option>
+                                                        @foreach($vendors as $vendor)
+                                                            <option value="{{ $vendor->id }}" {{ (string)($selectedVendor ?? '') === (string)$vendor->id ? 'selected' : '' }}>
+                                                                {{ $vendor->name }}
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <div class="form-group">
+                                                    <label for="pack_status" class="form-label small">Status</label>
+                                                    <select name="pack_status" id="pack_status" class="form-control select2">
+                                                        <option value="">All Status</option>
+                                                        <option value="0" {{ (string)($selectedStatus ?? '') === '0' ? 'selected' : '' }}>In Packaging</option>
+                                                        <option value="1" {{ (string)($selectedStatus ?? '') === '1' ? 'selected' : '' }}>Packed &amp; Ready for Invoice</option>
+                                                        <option value="2" {{ (string)($selectedStatus ?? '') === '2' ? 'selected' : '' }}>Invoiced</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="row mb-2">
+                                            <div class="col-sm-12 d-flex justify-content-end align-items-end gap-2">
+                                                <button type="submit" class="btn btn-sm btn-primary">Go</button>
+                                                <a href="{{ route('packing_list_master') }}" class="btn btn-sm btn-secondary">Reset</a>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -176,6 +232,10 @@
             }
         });
 
+        $('.select2').select2({
+            width: '100%'
+        });
+
         var table = $(".dataTable").DataTable({
             "order": [
                 [0, "asc"]
@@ -268,15 +328,15 @@
                             } else {
                                 Swal.fire(
                                     'Error!',
-                                    'Something went wrong.',
+                                    response.message || 'Something went wrong.',
                                     'error'
                                 );
                             }
                         },
-                        error: function() {
+                        error: function(xhr) {
                             Swal.fire(
                                 'Error!',
-                                'Could not delete the packing list. Please try again later.',
+                                (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Could not delete the packing list. Please try again later.',
                                 'error'
                             );
                         }
