@@ -387,6 +387,16 @@
             </tr>
         </thead>
         <tbody>
+            @php
+                $allInvoiceColors = collect($invoice_item_details)
+                    ->flatMap(function ($row) {
+                        return array_map('trim', explode(',', $row['colors'] ?? ''));
+                    })
+                    ->filter()
+                    ->unique()
+                    ->sort()
+                    ->implode(', ');
+            @endphp
             @foreach ($invoice_item_details as $i => $item)
             <tr>
                 @if($vendor->id == 7)
@@ -396,8 +406,12 @@
                 <td>{{ $item['hsn_code'] }}</td>
                 <td class="text-center">{{ $item['style'] }}</td>
                 <td class="text-center">{{ $item['location'] }}</td>
-                <td class="text-center">{{ $item['colors'] }}</td>
                 @if ($i === 0)
+                <td class="text-center"
+                    style="vertical-align: middle;"
+                    rowspan="{{ count($invoice_item_details) }}">
+                    {{ $allInvoiceColors ?: $item['colors'] }}
+                </td>
                 <td class="text-center"
                     style="vertical-align: middle;"
                     rowspan="{{ count($invoice_item_details) }}">
@@ -418,8 +432,12 @@
                 <td>{{ $item['description'] }}, {{ $item['size'] }}</td>
                 <td>{{ $item['hsn_code'] }}</td>
                 <td class="text-center">{{ $item['style'] }}</td>
-                <td class="text-center">{{ $item['colors'] }}</td>
                 @if ($i === 0)
+                <td class="text-center"
+                    style="vertical-align: middle;"
+                    rowspan="{{ count($invoice_item_details) }}">
+                    {{ $allInvoiceColors ?: $item['colors'] }}
+                </td>
                 <td class="text-center"
                     style="vertical-align: middle;"
                     rowspan="{{ count($invoice_item_details) }}">
