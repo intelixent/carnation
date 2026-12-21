@@ -13,6 +13,7 @@ use App\Models\PoDmartSizes;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\PackingListMaster;
 use App\Models\PackingListItem;
+use App\Models\PackingListConfigItem;
 use App\Models\InvoiceStatusMaster;
 use App\Models\InvoiceMaster;
 use App\Models\StateMaster;
@@ -301,6 +302,65 @@ class InvoiceController extends BaseController
         ];
     }
 
+    /**
+     * Sort a collection of grouped packing list items by PackingListConfigItem.position,
+     * falling back to standard apparel/numeric/natural size order on ties or missing positions.
+     */
+    private function sortPackedItemsBySize($packedItems, int $poId = 0)
+    {
+        $configPositions = [];
+        if ($poId > 0) {
+            $configs = PackingListConfigItem::where('po_id', $poId)
+                ->where('status', 0)
+                ->whereNotNull('position')
+                ->orderBy('position', 'asc')
+                ->get(['size', 'position']);
+
+            foreach ($configs as $cfg) {
+                $key = strtoupper(trim((string) $cfg->size));
+                $pos = (int) $cfg->position;
+                if (!isset($configPositions[$key]) || $pos < $configPositions[$key]) {
+                    $configPositions[$key] = $pos;
+                }
+            }
+        }
+
+        $standardSizes = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL'];
+        $standardRank = array_flip($standardSizes);
+
+        $getStandardRank = function ($size) use ($standardRank) {
+            $key = strtoupper(trim((string) $size));
+            if (isset($standardRank[$key])) {
+                return $standardRank[$key];
+            }
+            if (is_numeric($key)) {
+                return 1000 + (float) $key;
+            }
+            return PHP_INT_MAX;
+        };
+
+        return $packedItems->sort(function ($a, $b) use ($configPositions, $getStandardRank) {
+            $sizeA = (string) ($a->size ?? '');
+            $sizeB = (string) ($b->size ?? '');
+            $keyA = strtoupper(trim($sizeA));
+            $keyB = strtoupper(trim($sizeB));
+
+            $posA = $configPositions[$keyA] ?? PHP_INT_MAX;
+            $posB = $configPositions[$keyB] ?? PHP_INT_MAX;
+            if ($posA !== $posB) {
+                return $posA <=> $posB;
+            }
+
+            $rankA = $getStandardRank($sizeA);
+            $rankB = $getStandardRank($sizeB);
+            if ($rankA !== $rankB) {
+                return $rankA <=> $rankB;
+            }
+
+            return strnatcasecmp($sizeA, $sizeB);
+        })->values();
+    }
+
     private function getInvoicePreviewData($invoiceId)
     {
         $invoice = InvoiceMaster::with(['po.vendor'])->findOrFail($invoiceId);
@@ -323,6 +383,8 @@ class InvoiceController extends BaseController
             ])
             ->groupBy('size')
             ->get();
+
+        $packedItems = $this->sortPackedItemsBySize($packedItems, (int) $po_details->id);
 
         // Build invoice line items array
         $items = [];
@@ -572,6 +634,8 @@ class InvoiceController extends BaseController
                 ])
                 ->groupBy('size')
                 ->get();
+
+            $packedItems = $this->sortPackedItemsBySize($packedItems, (int) $po_details->id);
 
             foreach ($packedItems as $pi) {
                 $description = $style = $hsn_code = '';

@@ -2387,6 +2387,7 @@ class PackingListController extends BaseController
             $currentDispatchNumber = 1;
 
             $allPackingLists = PackingListMaster::where('po_id', $packingList->po_id)
+                ->where('status', '!=', 2)
                 ->orderBy('id', 'asc')
                 ->get();
 
@@ -2438,7 +2439,9 @@ class PackingListController extends BaseController
             foreach ($allPackingLists as $index => $pList) {
                 if ($index <= $currentPackingListIndex) {
                     $dispatchNumber = $index + 1;
-                    $packingListItems = PackingListItem::where('packing_list_id', $pList->id)->get();
+                    $packingListItems = PackingListItem::where('packing_list_id', $pList->id)
+                        ->where('status', '!=', 2)
+                        ->get();
 
                     $filteredItems = $packingListItems->filter(function ($item) use ($currentColorArticleCombinations) {
                         $key = $item->color . '|' . $item->article_number;
@@ -2747,6 +2750,7 @@ class PackingListController extends BaseController
             $currentDispatchNumber = 1;
 
             $allPackingLists = PackingListMaster::where('po_id', $packingList->po_id)
+                ->where('status', '!=', 2)
                 ->orderBy('id', 'asc')
                 ->get();
 
@@ -2779,7 +2783,9 @@ class PackingListController extends BaseController
             foreach ($allPackingLists as $index => $pList) {
                 if ($index <= $currentPackingListIndex) {
                     $dispatchNumber = $index + 1;
-                    $packingListItems = PackingListItem::where('packing_list_id', $pList->id)->get();
+                    $packingListItems = PackingListItem::where('packing_list_id', $pList->id)
+                        ->where('status', '!=', 2)
+                        ->get();
 
                     // Initialize with position order
                     $dispatchQtyBySize = collect();
@@ -4166,18 +4172,22 @@ class PackingListController extends BaseController
                 // Target color for current packing list
                 $targetColor = $packingList->color;
                 if (empty($targetColor)) {
-                    $firstItem = PackingListItem::where('packing_list_id', $packingList->id)->first();
+                    $firstItem = PackingListItem::where('packing_list_id', $packingList->id)
+                        ->where('status', '!=', 2)
+                        ->first();
                     $targetColor = $firstItem->color ?? null;
                 }
 
                 $allPackingListsQuery = PackingListMaster::where('po_id', $packingList->po_id)
+                    ->where('status', '!=', 2)
                     ->orderBy('id', 'asc');
 
                 if (!empty($targetColor)) {
                     $allPackingListsQuery->where(function ($q) use ($targetColor) {
                         $q->where('color', $targetColor)
                             ->orWhereHas('items', function ($iq) use ($targetColor) {
-                                $iq->where('color', $targetColor);
+                                $iq->where('color', $targetColor)
+                                    ->where('status', '!=', 2);
                             });
                     });
                 }
@@ -4222,6 +4232,7 @@ class PackingListController extends BaseController
 
                         // Get items for this specific packing list matching target color
                         $packingListItems = PackingListItem::where('packing_list_id', $pList->id)
+                            ->where('status', '!=', 2)
                             ->when(!empty($targetColor), function ($q) use ($targetColor) {
                                 $q->where('color', $targetColor);
                             })
