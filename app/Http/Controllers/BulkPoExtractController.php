@@ -466,8 +466,8 @@ class BulkPoExtractController extends BaseController
 
                 if (!empty($po_num_check)) {
                     if ($existingPo) {
-                        $hasPL = PackingListMaster::where('po_id', $existingPo->id)->exists();
-                        $hasInv = InvoiceMaster::where('po_id', $existingPo->id)->exists();
+                        $hasPL = PackingListMaster::where('po_id', $existingPo->id)->where('status', '!=', 2)->exists();
+                        $hasInv = InvoiceMaster::where('po_id', $existingPo->id)->where('status', '!=', 2)->exists();
 
                         if ($hasPL || $hasInv) {
                             $hasPackingListOrInvoice = true;
@@ -575,10 +575,10 @@ class BulkPoExtractController extends BaseController
 
                     // CHECK IF PO ALREADY EXISTS
                     if (!empty($extractedPoNum)) {
-                        $existingPo = PoMaster::where('po_num', $extractedPoNum)->first();
+                        $existingPo = PoMaster::where('po_num', $extractedPoNum)->where('status', '!=', 2)->first();
                         if ($existingPo) {
-                            $hasPL = PackingListMaster::where('po_id', $existingPo->id)->exists();
-                            $hasInv = InvoiceMaster::where('po_id', $existingPo->id)->exists();
+                            $hasPL = PackingListMaster::where('po_id', $existingPo->id)->where('status', '!=', 2)->exists();
+                            $hasInv = InvoiceMaster::where('po_id', $existingPo->id)->where('status', '!=', 2)->exists();
 
                             if ($hasPL || $hasInv) {
                                 // DO NOT SAVE! Skip this PO

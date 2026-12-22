@@ -379,7 +379,7 @@ class BulkExtractController extends BaseController
         }
 
         // Duplicate Check
-        $existingPo = PoMaster::where('po_num', $po_num)->first();
+        $existingPo = PoMaster::where('po_num', $po_num)->where('status', '!=', 2)->first();
         $dupStatus = 'new';
         $dupMsg = 'Ready to save';
 
@@ -520,7 +520,7 @@ class BulkExtractController extends BaseController
                     $poNum = $singlePo['po_num'] ?? '';
 
                     if (!empty($poNum)) {
-                        $existingPo = PoMaster::where('po_num', $poNum)->first();
+                        $existingPo = PoMaster::where('po_num', $poNum)->where('status', '!=', 2)->first();
                         if ($existingPo) {
                             if ($existingPo->status == 1) {
                                 $skippedPoNumbers[] = "PO #{$poNum} (Already Amended)";
@@ -1686,7 +1686,7 @@ class BulkExtractController extends BaseController
                     $poNum = $singlePo['po_num'];
 
                     // Locate PO Master
-                    $po = PoMaster::where('po_num', $poNum)->first();
+                    $po = PoMaster::where('po_num', $poNum)->where('status', '!=', 2)->first();
 
                     if (!$po) {
                         $skippedPos[] = "PO #{$poNum} (PO has not been uploaded yet. Please upload PO first).";
@@ -1700,7 +1700,7 @@ class BulkExtractController extends BaseController
                     }
 
                     // CHECK IF PACKING LIST ALREADY EXISTS FOR THIS PO -> SKIP
-                    $alreadyHasPl = PackingListMaster::where('po_id', $po->id)->exists();
+                    $alreadyHasPl = PackingListMaster::where('po_id', $po->id)->where('status', '!=', 2)->exists();
                     if ($alreadyHasPl) {
                         $skippedPos[] = "PO #{$poNum} (Packing list is already added for this PO. Skipped).";
                         continue;

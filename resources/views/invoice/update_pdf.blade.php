@@ -406,12 +406,8 @@
                 <td>{{ $item['hsn_code'] }}</td>
                 <td class="text-center">{{ $item['style'] }}</td>
                 <td class="text-center">{{ $item['location'] }}</td>
+                <td class="text-center">{{ $item['colors'] }}</td>
                 @if ($i === 0)
-                <td class="text-center"
-                    style="vertical-align: middle;"
-                    rowspan="{{ count($invoice_item_details) }}">
-                    {{ $allInvoiceColors ?: $item['colors'] }}
-                </td>
                 <td class="text-center"
                     style="vertical-align: middle;"
                     rowspan="{{ count($invoice_item_details) }}">
@@ -432,12 +428,18 @@
                 <td>{{ $item['description'] }}, {{ $item['size'] }}</td>
                 <td>{{ $item['hsn_code'] }}</td>
                 <td class="text-center">{{ $item['style'] }}</td>
+                @if($vendor->id == 8)
+                    @if ($i === 0)
+                    <td class="text-center"
+                        style="vertical-align: middle;"
+                        rowspan="{{ count($invoice_item_details) }}">
+                        {{ $allInvoiceColors ?: $item['colors'] }}
+                    </td>
+                    @endif
+                @else
+                <td class="text-center">{{ $item['colors'] }}</td>
+                @endif
                 @if ($i === 0)
-                <td class="text-center"
-                    style="vertical-align: middle;"
-                    rowspan="{{ count($invoice_item_details) }}">
-                    {{ $allInvoiceColors ?: $item['colors'] }}
-                </td>
                 <td class="text-center"
                     style="vertical-align: middle;"
                     rowspan="{{ count($invoice_item_details) }}">
