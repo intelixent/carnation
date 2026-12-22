@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\BaseController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use App\Models\VendorMaster;
 use App\Models\PoMaster;
 use App\Models\PoItems;
@@ -153,6 +154,24 @@ class InvoiceController extends BaseController
         ]);
     }
 
+    /**
+     * Rename ref_no on soft-deleted invoices (status = 2) so the number can be reused
+     * even if the database has a unique index on ref_no.
+     */
+    private function releaseDeletedInvoiceRefNo(string $refNo): void
+    {
+        $deletedInvoices = InvoiceMaster::where('ref_no', $refNo)
+            ->where('status', 2)
+            ->get(['id', 'ref_no']);
+
+        foreach ($deletedInvoices as $deleted) {
+            $suffix = '_del_' . $deleted->id;
+            $maxBaseLen = max(1, 100 - strlen($suffix));
+            $deleted->ref_no = substr($deleted->ref_no, 0, $maxBaseLen) . $suffix;
+            $deleted->save();
+        }
+    }
+
     public function store_invoice(Request $request)
     {
         $data = $request->validate([
@@ -160,7 +179,14 @@ class InvoiceController extends BaseController
             'selectedpackids.*'  => 'integer|exists:packing_list_masters,id',
             'selected_po'        => 'required|integer|exists:po_masters,id',
             'selected_vendor_id' => 'required|integer|exists:vendor_master,id',
-            'invoice_no'         => 'required|string|max:100|unique:invoice_masters,ref_no',
+            'invoice_no'         => [
+                'required',
+                'string',
+                'max:100',
+                Rule::unique('invoice_masters', 'ref_no')->where(function ($query) {
+                    return $query->where('status', '!=', 2);
+                }),
+            ],
             'invoice_date'       => 'required|date',
             'gst'                => 'required|numeric|min:0|max:100',
             'country'            => 'nullable|string|max:100', // Add country validation
@@ -188,6 +214,8 @@ class InvoiceController extends BaseController
         }
 
         try {
+            $this->releaseDeletedInvoiceRefNo($data['invoice_no']);
+
             $invoice = InvoiceMaster::create([
                 'ref_no'            => $data['invoice_no'],
                 'inv_date'          => $data['invoice_date'],
@@ -1301,6 +1329,10 @@ class InvoiceController extends BaseController
             ]);
 
             // Update invoice
+            if (!empty($request->invoice_no)) {
+                $this->releaseDeletedInvoiceRefNo($request->invoice_no);
+            }
+
             $invoice->update([
                 'ref_no' => $request->invoice_no,
                 'inv_date' => $request->invoice_date,

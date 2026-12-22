@@ -166,7 +166,7 @@ class DmartPackingListController extends BaseController
         }
 
         try {
-            $existingCount = PackingListMaster::where('po_id', $poId)->count();
+            $existingCount = PackingListMaster::where('po_id', $poId)->where('status', '!=', 2)->count();
             $suffix = $existingCount + 1;
             $generatedPackRefNo = "{$po->po_job_num}/{$suffix}";
 
@@ -174,6 +174,7 @@ class DmartPackingListController extends BaseController
                 [
                     'po_id'       => $poId,
                     'pack_status' => 0,
+                    'status'      => 0,
                 ],
                 [
                     'pack_ref_no'      => $generatedPackRefNo,
