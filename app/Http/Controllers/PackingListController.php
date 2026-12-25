@@ -2201,9 +2201,17 @@ class PackingListController extends BaseController
         // Get position mapping for sizes from config
         $sizePositionMap = [];
         if ($packingList->po_id) {
-            $configItems = PackingListConfigItem::where('po_id', $packingList->po_id)
-                ->where('status', 0)
-                ->get();
+            $configQuery = PackingListConfigItem::where('po_id', $packingList->po_id)
+                ->where('status', 0);
+
+            if ($packingList->vendor_id == 7 && !empty($packingList->location)) {
+                $location = $packingList->location;
+                $configQuery->whereHas('poItem', function ($query) use ($location) {
+                    $query->where('location', $location);
+                });
+            }
+
+            $configItems = $configQuery->get();
 
             foreach ($configItems as $configItem) {
                 $sizePositionMap[$configItem->size] = [
@@ -2246,107 +2254,40 @@ class PackingListController extends BaseController
             }
         }
 
-        // Step 3: Categorize pure items into full and under-filled cartons
-        $fullCartons = collect();
-        $underFilledCartons = collect();
-
+        // Step 3: Set is_under_filled flag on pure items (used by vendor-specific tables)
         foreach ($pureItems as $item) {
             $perCartonQty = $item->per_carton_config_qty ?? 0;
-
-            // Changed: Use <= instead of < to handle exact matches correctly
-            if ($perCartonQty > 0 && $item->quantity < $perCartonQty) {
-                // Under-filled carton
-                $item->is_under_filled = true;
-                $underFilledCartons->push($item);
-            } else {
-                // Full carton (including exact matches)
-                $item->is_under_filled = false;
-                $fullCartons->push($item);
-            }
+            $item->is_under_filled = ($perCartonQty > 0 && $item->quantity < $perCartonQty);
         }
 
-        // Step 4: Sort full cartons by position, then by ID
-        $fullCartons = $fullCartons->sortBy([
-            ['position', 'asc'],
-            ['id', 'asc']
-        ]);
+        // Step 4: Sort all cartons by carton number (carton_name) instead of position
+        $itemsByCartonSorted = $packingList->items
+            ->groupBy('carton_name')
+            ->sortKeysUsing(function ($a, $b) {
+                $numA = intval(preg_replace('/\D+/', '', (string) $a));
+                $numB = intval(preg_replace('/\D+/', '', (string) $b));
+                if ($numA !== $numB) {
+                    return $numA <=> $numB;
+                }
+                return strnatcasecmp((string) $a, (string) $b);
+            });
 
-        // Step 5: Sort under-filled cartons by position, then by ID
-        $underFilledCartons = $underFilledCartons->sortBy([
-            ['position', 'asc'],
-            ['id', 'asc']
-        ]);
-
-        // Step 6: Group items by per_carton_qty (position group)
-        $groupedByPerCartonQty = collect();
-
-        // Add full cartons to their respective groups
-        foreach ($fullCartons as $item) {
-            $key = $item->per_carton_config_qty;
-            if (!isset($groupedByPerCartonQty[$key])) {
-                $groupedByPerCartonQty[$key] = [
-                    'full' => collect(),
-                    'under_filled' => collect(),
-                    'position' => $item->position
-                ];
-            }
-            $groupedByPerCartonQty[$key]['full']->push($item);
-        }
-
-        // Add under-filled cartons to their respective groups
-        foreach ($underFilledCartons as $item) {
-            $key = $item->per_carton_config_qty;
-            if (!isset($groupedByPerCartonQty[$key])) {
-                $groupedByPerCartonQty[$key] = [
-                    'full' => collect(),
-                    'under_filled' => collect(),
-                    'position' => $item->position
-                ];
-            }
-            $groupedByPerCartonQty[$key]['under_filled']->push($item);
-        }
-
-        // Sort groups by position
-        $sortedGroups = $groupedByPerCartonQty->sortBy('position');
-
-        // Step 7: Assign dynamic carton names in order
         $cartonCounter = 1;
-        $sortedPureItems = collect();
+        $sortedItems = collect();
 
-        // FIRST PASS: Process all FULL cartons across ALL position groups
-        foreach ($sortedGroups as $group) {
-            foreach ($group['full'] as $item) {
-                $item->dynamic_carton_name = $cartonPrefix . $cartonCounter;
-                $cartonCounter++;
-                $sortedPureItems->push($item);
-            }
-        }
-
-        // SECOND PASS: Process all UNDER-FILLED cartons across ALL position groups
-        foreach ($sortedGroups as $group) {
-            foreach ($group['under_filled'] as $item) {
-                $item->dynamic_carton_name = $cartonPrefix . $cartonCounter;
-                $cartonCounter++;
-                $sortedPureItems->push($item);
-            }
-        }
-
-        // Step 8: Group mixed items by their original carton_name and assign dynamic names
-        $mixedByOriginalCarton = $mixedItems->groupBy('original_carton_name');
-
-        foreach ($mixedByOriginalCarton as $originalCartonName => $items) {
+        foreach ($itemsByCartonSorted as $cartonName => $items) {
             $dynamicCartonName = $cartonPrefix . $cartonCounter;
 
-            foreach ($items as $item) {
+            foreach ($items->sortBy('id') as $item) {
                 $item->dynamic_carton_name = $dynamicCartonName;
-                $item->position = 9999; // Ensure they come last
+                if ($item->is_mixed) {
+                    $item->position = 9999;
+                }
+                $sortedItems->push($item);
             }
 
             $cartonCounter++;
         }
-
-        // Step 9: Combine all items in the correct order
-        $sortedItems = $sortedPureItems->merge($mixedItems);
 
         // Replace the original items collection with sorted items
         $packingList->setRelation('items', $sortedItems);
@@ -3020,30 +2961,14 @@ class PackingListController extends BaseController
                 ];
             }
 
-            // Combine all groups in the correct order
-            $positionGroups = [];
-
-            // Sort full cartons by position
-            usort($fullCartonGroups, function ($a, $b) {
-                return $a['position'] - $b['position'];
-            });
-
-            // Sort under-filled cartons by first carton number (reflects ID order)
-            usort($underFilledCartonGroups, function ($a, $b) use ($cartonPrefix) {
-                $aFirst = intval(str_replace($cartonPrefix, '', $a['carton_names'][0]));
-                $bFirst = intval(str_replace($cartonPrefix, '', $b['carton_names'][0]));
-                return $aFirst - $bFirst;
-            });
-
-            // Sort mixed cartons by carton number
-            usort($mixedCartonGroups, function ($a, $b) use ($cartonPrefix) {
-                $aFirst = intval(str_replace($cartonPrefix, '', $a['carton_names'][0]));
-                $bFirst = intval(str_replace($cartonPrefix, '', $b['carton_names'][0]));
-                return $aFirst - $bFirst;
-            });
-
-            // Combine in order: full cartons, under-filled cartons, mixed cartons
+            // Combine all groups and sort by carton number
             $positionGroups = array_merge($fullCartonGroups, $underFilledCartonGroups, $mixedCartonGroups);
+
+            usort($positionGroups, function ($a, $b) use ($cartonPrefix) {
+                $aFirst = intval(str_replace($cartonPrefix, '', $a['carton_names'][0]));
+                $bFirst = intval(str_replace($cartonPrefix, '', $b['carton_names'][0]));
+                return $aFirst - $bFirst;
+            });
 
             // Create table rows
             $tableRows = [];
@@ -3182,15 +3107,19 @@ class PackingListController extends BaseController
 
             foreach ($pureItems->groupBy('position') as $position => $posItems) {
                 foreach ($posItems->groupBy('size') as $size => $sizeItems) {
-                    // Group consecutive cartons
+                    // Group consecutive cartons with the same quantity
                     $cartonRanges = [];
                     $currentRange = [];
                     $lastCartonNum = null;
+                    $lastQty = null;
 
-                    foreach ($sizeItems->sortBy('id') as $item) {
+                    foreach ($sizeItems->sortBy(function ($item) use ($cartonPrefix) {
+                        return intval(str_replace($cartonPrefix, '', $item->dynamic_carton_name));
+                    }) as $item) {
                         $currentCartonNum = intval(str_replace($cartonPrefix, '', $item->dynamic_carton_name));
+                        $currentQty = $item->quantity;
 
-                        if ($lastCartonNum === null || $currentCartonNum == $lastCartonNum + 1) {
+                        if ($lastCartonNum === null || ($currentCartonNum == $lastCartonNum + 1 && $currentQty == $lastQty)) {
                             $currentRange[] = $item;
                         } else {
                             if (!empty($currentRange)) {
@@ -3200,6 +3129,7 @@ class PackingListController extends BaseController
                         }
 
                         $lastCartonNum = $currentCartonNum;
+                        $lastQty = $currentQty;
                     }
 
                     if (!empty($currentRange)) {
@@ -3298,9 +3228,11 @@ class PackingListController extends BaseController
                 $tableRows[] = $row;
             }
 
-            // Sort by position (pure cartons first, mixed last)
-            usort($tableRows, function ($a, $b) {
-                return $a['position'] - $b['position'];
+            // Sort by carton number
+            usort($tableRows, function ($a, $b) use ($cartonPrefix) {
+                $aFirst = intval(str_replace($cartonPrefix, '', explode(' to ', $a['ctn_range'])[0]));
+                $bFirst = intval(str_replace($cartonPrefix, '', explode(' to ', $b['ctn_range'])[0]));
+                return $aFirst - $bFirst;
             });
 
             $uniqueCartons = $sortedItems->pluck('dynamic_carton_name')->unique();
@@ -3553,11 +3485,8 @@ class PackingListController extends BaseController
                 $tableRows[] = $row;
             }
 
-            // Sort by position (pure cartons first, mixed last)
+            // Sort by carton number
             usort($tableRows, function ($a, $b) use ($cartonPrefix) {
-                if ($a['position'] != $b['position']) {
-                    return $a['position'] - $b['position'];
-                }
                 $aFirst = intval(str_replace($cartonPrefix, '', explode('-', $a['ctn_range'])[0]));
                 $bFirst = intval(str_replace($cartonPrefix, '', explode('-', $b['ctn_range'])[0]));
                 return $aFirst - $bFirst;
@@ -4130,9 +4059,11 @@ class PackingListController extends BaseController
                 ];
             }
 
-            // Sort by position (pure cartons first, mixed last)
-            usort($positionGroups, function ($a, $b) {
-                return $a['position'] - $b['position'];
+            // Sort by carton number
+            usort($positionGroups, function ($a, $b) use ($cartonPrefix) {
+                $aFirst = intval(str_replace($cartonPrefix, '', (string) $a['first_carton_id']));
+                $bFirst = intval(str_replace($cartonPrefix, '', (string) $b['first_carton_id']));
+                return $aFirst - $bFirst;
             });
 
             $tableRows = $positionGroups;
